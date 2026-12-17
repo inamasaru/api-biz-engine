@@ -20,19 +20,15 @@ def calc_metrics():
         "meeting_rate": meeting,
         "close_rate": close,
         "spend_yen": spend,
+        "source": "simulation",
         "bookings_est": bookings,
         "cpa_yen": round(cpa, 2),
         "price_yen": PRICE_YEN
     }
 
 def decide(metrics):
-    cpa = metrics["cpa_yen"]
-    price = metrics["price_yen"]
-    go = (cpa <= price * 0.30) and (metrics["reply_rate"] >= 0.02) and (metrics["meeting_rate"] >= 0.005)
-    stop = (cpa >= price * 0.50) or (metrics["reply_rate"] < 0.01 and float(os.getenv("DAYS_LOW_REPLY","0")) >= 7)
-    if stop:
-        return {"go": False, "reason": "STOP条件に抜抓", "metrics": metrics}
-    return {"go": bool(go), "reason": "GO条件を満たす" if go else "改善続行（GO未段）", "metrics": metrics}
+    # All inputs from calc_metrics currently rely on estimated bookings.
+    return {"go": False, "reason": "試算専用。実予約と支出の照合待ち", "metrics": metrics}
 
 def write_latest(decision):
     Path("docs").mkdir(parents=True, exist_ok=True)
@@ -41,10 +37,10 @@ def write_latest(decision):
     lines = [
         f"# Daily Report ({now})",
         "",
-        f"- decision: {'GO' if decision['go'] else 'STOP/IMPROVE'}",
+        f"- decision: {'GO' if decision['go'] else 'HOLD'}",
         f"- reason: {decision['reason']}",
         "",
-        "## Metrics",
+        "## Simulation only",
         f"- reply_rate: {m['reply_rate']:.4f}",
         f"- meeting_rate: {m['meeting_rate']:.4f}",
         f"- close_rate: {m['close_rate']:.4f}",
@@ -53,8 +49,8 @@ def write_latest(decision):
         f"- cpa_yen: {m['cpa_yen']}",
         f"- price_yen: {m['price_yen']}",
         "",
-        "## Next (auto)",
-        "- テンプレ改善案を生成し、LPの見出し/CTA文言を微調整（※賞大表現フィルタ適用）",
+        "## Next",
+        "- 実績を照合する",
     ]
     Path("docs/latest.md").write_text("\n".join(lines), encoding="utf-8")
 
