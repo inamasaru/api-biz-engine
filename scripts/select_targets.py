@@ -7,11 +7,23 @@ from pathlib import Path
 
 JST = timezone(timedelta(hours=9))
 
-def read_csv(path: Path):
-    if not path.exists():
-        return []
-    with path.open("r", encoding="utf-8", newline="") as f:
-        return list(csv.DictReader(f))
+from urllib.parse import urlsplit
+
+def host(row):
+    value = (row.get("contact_url") or "").strip()
+    url = urlsplit(value)
+    if (url.scheme not in ("http", "https") or not url.hostname or
+            url.username is not None or any(c.isspace() for c in value)
+            or chr(92) in value or "%" in url.netloc or None in row):
+        raise ValueError("invalid contact URL")
+    return url.hostname.rstrip(".").encode("idna").decode().lower().removeprefix("www.")
+
+def read_csv(path):
+    with path.open(encoding="utf-8-sig", newline="") as f:
+        reader = csv.DictReader(f, strict=True)
+        if (reader.fieldnames or []).count("contact_url") != 1:
+            raise ValueError("contact_url required")
+        return list(reader)
 
 def write_csv(path: Path, rows, fieldnames):
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -32,31 +44,21 @@ def main():
     out_path = Path("reports/outreach_targets.csv")
     msg_path = Path("reports/outreach_message.txt")
 
+    fields = ["clinic_name","website_url","prefecture","contact_url","source_url"]
+    write_csv(out_path, [], fields)
+    if args.batch_size <= 0:
+        raise ValueError("positive batch required")
     leads = read_csv(leads_path)
-    sent = read_csv(log_path)
-    dnc = read_csv(dnc_path)
-
-    sent_set = set((r.get("contact_url","") or "").strip() for r in sent if (r.get("contact_url","") or "").strip())
-    dnc_set  = set((r.get("contact_url","") or "").strip() for r in dnc  if (r.get("contact_url","") or "").strip())
-
+    blocked = {host(r) for path in (log_path, dnc_path) for r in read_csv(path)}
     targets = []
-    for r in leads:
-        cu = (r.get("contact_url","") or "").strip()
-        if not cu:
+    for row in leads:
+        key = host(row)
+        if any(key == b or key.endswith("." + b) or b.endswith("." + key) for b in blocked):
             continue
-        if cu in sent_set:
-            continue
-        if cu in dnc_set:
-            continue
-        targets.append(r)
-        if len(targets) >= args.batch_size:
-            break
-
-    write_csv(
-        out_path,
-        targets,
-        fieldnames=["clinic_name","website_url","prefecture","contact_url","source_url"]
-    )
+        blocked.add(key)
+        targets.append(row)
+    targets = targets[:args.batch_size]
+    write_csv(out_path, targets, fields)
 
     public_lp = os.getenv("PUBLIC_LP_URL", "https://inamasaru.github.io/api-biz-engine/")
     sender_name = os.getenv("SENDER_NAME", "稲村 優")
